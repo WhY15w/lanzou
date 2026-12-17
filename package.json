@@ -17,19 +17,19 @@
   "license": "ISC",
   "packageManager": "pnpm@10.33.0",
   "dependencies": {
-    "@hono/node-server": "^2.1.1",
-    "axios": "^1.19.0",
+    "@hono/node-server": "^2.1.13",
+    "axios": "^1.22.0",
     "cheerio": "^1.2.0",
-    "dayjs": "^1.11.21",
-    "hono": "^4.13.2",
-    "hono-rate-limiter": "^0.5.3"
+    "dayjs": "^1.11.23",
+    "hono": "^4.13.27",
+    "hono-rate-limiter": "^0.5.4"
   },
   "devDependencies": {
-    "@trivago/prettier-plugin-sort-imports": "^6.0.2",
-    "@types/node": "^25.9.5",
-    "oxlint": "^1.78.0",
-    "prettier": "^3.9.6",
-    "tsx": "^4.23.12",
+    "@trivago/prettier-plugin-sort-imports": "^6.1.2",
+    "@types/node": "^25.9.13",
+    "oxlint": "^1.98.0",
+    "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
     "typescript": "^6.0.3"
   }
 }
