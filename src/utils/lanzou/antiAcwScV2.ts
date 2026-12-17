@@ -1,7 +1,7 @@
 /**
  * 检测响应内容是否触发 acw_sc__v2 校验
  */
-function isAcwChallenge(body: unknown): boolean {
+function isAcwChallenge(body: unknown): body is string {
   return typeof body === 'string' && body.includes('acw_sc__v2');
 }
 
@@ -12,7 +12,9 @@ function calcAcwScV2FromHtml(html: string): string | null {
   if (!html || typeof html !== 'string') return null;
   // 挑战页形如 var arg1='<40 位十六进制>';，算法按 40 字节定长处理，非定长的 arg1 会算出无效 cookie
   const arg1Match = html.match(/var\s+arg1=['"]([0-9a-f]{40})['"]/i);
-  if (!arg1Match || !arg1Match[1]) return null;
+
+  if (!arg1Match?.[1]) return null;
+
   return acw_sc_v2_simple(arg1Match[1]);
 }
 
@@ -21,6 +23,7 @@ function calcAcwScV2FromHtml(html: string): string | null {
  */
 function upsertAcwScCookie(cookieString: string, acwScV2: string): string {
   const current = cookieString || '';
+
   if (!acwScV2) return current;
 
   if (/\bacw_sc__v2=/.test(current)) {
@@ -45,6 +48,9 @@ function acw_sc_v2_simple(arg1: string): string {
 
   for (let i = 0; i < arg1.length; i++) {
     const char = arg1[i];
+
+    if (char === undefined) continue;
+
     for (let j = 0; j < posList.length; j++) {
       if (posList[j] === i + 1) outPutList[j] = char;
     }
@@ -60,6 +66,7 @@ function acw_sc_v2_simple(arg1: string): string {
     const xorResult = (parseInt(strHex, 16) ^ parseInt(maskHex, 16))
       .toString(16)
       .padStart(2, '0');
+
     result += xorResult;
   }
 
@@ -70,9 +77,11 @@ function arrayFill(
   startIndex: number,
   length: number,
   value: string,
-): (string | undefined)[] {
-  const array: (string | undefined)[] = [];
+): string[] {
+  const array: string[] = [];
+
   for (let i = 0; i < length; i++) array[startIndex + i] = value;
+
   return array;
 }
 

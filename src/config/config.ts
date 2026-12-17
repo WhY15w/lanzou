@@ -1,10 +1,18 @@
+import { getClientIP } from '../utils/clientIp.js';
 import type { Context } from 'hono';
 
-export const PORT = 1103;
+const DEFAULT_PORT = 1103;
+const envPort = Number.parseInt(process.env.PORT ?? '', 10);
+
+export const PORT =
+  Number.isInteger(envPort) && envPort > 0 && envPort < 65536
+    ? envPort
+    : DEFAULT_PORT;
+
 export const rateLimit = {
   windowMs: 15 * 60 * 1000,
-  limit: 100,
-  keyGenerator: (c: Context) => c.req.header('x-forwarded-for') ?? '',
+  limit: 300,
+  keyGenerator: (c: Context) => getClientIP(c),
 };
 
 const config = {

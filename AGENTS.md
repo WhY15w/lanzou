@@ -7,16 +7,18 @@
 | Dev server (hot reload) | `pnpm run dev` |
 | Build (type-check + compile) | `pnpm run build` |
 | Start production | `pnpm start` |
+| Test | `pnpm test` |
 | Lint | `pnpm run lint` |
 | Lint with auto-fix | `pnpm run lint:fix` |
 | Format | `pnpm run format` |
 
 ## Architecture
 
-- Hono HTTP server on port 1103, entrypoint: `src/app.ts`
-- Single route mounted at `/lanzou` via `src/routes/lanzou.ts`
+- Hono HTTP server on port 1103 (override with `PORT`), entrypoint: `src/app.ts`
+- Single API route mounted at `/lanzou` via `src/routes/lanzou.ts`, plus `GET /health`
 - Parses Lanzou (蓝奏云) file-sharing links — fetches pages, handles anti-scraping challenges, extracts download URLs
-- No test framework configured; no CI/CD
+- Scraper lives in `src/utils/lanzou/`: HTTP client with per-origin cookie jars, acw_sc__v2 handling, sliding-window request throttling, transient retry, and mirror-host failover; route caches successful results for 10 minutes and deduplicates concurrent requests
+- Tests use Node's built-in `node:test` runner via `tsx --test` in `test/`
 
 ## Critical TypeScript quirks
 
@@ -32,6 +34,8 @@ import config from './config/config';
 **`verbatimModuleSyntax` is ON.** Type-only imports must use `import type`. Re-exports of types must use `export type`. Omitting `type` on a type-only import will be removed from the emit and break runtime.
 
 **`isolatedModules` is ON.** No const enums, no ambient declarations without `declare global`, no re-exports that the transpiler can't resolve on its own.
+
+**`noUncheckedIndexedAccess` is ON.** Indexed access returns `T | undefined`; guard before use.
 
 ## Tooling conventions
 
