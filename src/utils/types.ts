@@ -1,4 +1,4 @@
-import type { AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios';
+import type { AxiosRequestConfig, AxiosResponse } from 'axios';
 
 /** /ajaxm.php 接口返回数据结构 */
 export interface AjaxmResponse {
@@ -29,9 +29,26 @@ export type ParseResult =
   | { code: 0; msg: string; data: ParseSuccessData | ParseRedirectData }
   | { code: 1; msg: string; error?: string };
 
+/** parseLanzouUrl 的入参 */
+export interface LanzouParseParams {
+  url: string;
+  pwd?: string;
+  /** json（默认）或 down/redirect */
+  type?: string;
+  /** 自定义文件名 */
+  n?: string;
+}
+
+/** openSharePage 的返回值：最终页面 HTML 与跟完重定向后的地址 */
+export interface LanzouPage {
+  html: string;
+  url: string;
+}
+
 /** createLanzouClient 返回的客户端接口 */
 export interface LanzouClient {
-  instance: AxiosInstance;
+  /** 打开分享页：自动换域名、跟重定向、处理 acw_sc__v2 */
+  openSharePage(shareUrl: string): Promise<LanzouPage>;
   getWithAcwRetry(
     url: string,
     config?: AxiosRequestConfig,

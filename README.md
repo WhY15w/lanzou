@@ -10,16 +10,19 @@
 
 - **链接解析**：解析蓝奏云分享链接并获取文件信息
 - **密码支持**：支持有密码的蓝奏云链接
-- **重定向/JSON**：支持直接重定向到下载链接或返回 JSON 响应
-- **速率限制**：内置速率限制（15分钟内最多300个请求）
+- **重定向/JSON**：支持返回 JSON 或直接 302 重定向到下载链接
+- **域名容错**：按可用镜像域名依次尝试，自动跟跳转、处理 `acw_sc__v2` 挑战与限流退避
+- **结果缓存**：成功结果缓存 10 分钟（最多 500 条），同一链接并发请求合并为一次解析
+- **速率限制**：按客户端 IP 限制（15 分钟内最多 300 个请求），被限流时返回统一 JSON 格式的 429
 - **跨域支持**：支持 CORS 跨域请求
-- **请求日志**：使用 Morgan 记录所有 HTTP 请求
+- **请求日志**：记录请求方法、脱敏后的路径/查询参数、状态码与耗时
+- **健康检查**：`GET /health`
 
 ## 🚀 快速开始
 
 ### 前置要求
 
-- Node.js 16+
+- Node.js 20+
 - pnpm 10.33.0+
 
 ### 安装依赖
@@ -48,31 +51,42 @@ pnpm run build
 pnpm start
 ```
 
+### 测试与代码检查
+
+```bash
+pnpm test
+pnpm run lint
+pnpm run format
+```
+
 ## 📚 API 文档
 
 ### 获取文件信息
 
-**端点：** `GET /lanzou/`
+**端点：** `GET /lanzou/`（`/lanzou` 等价）
 
 **查询参数：**
 
-| 参数   | 类型   | 必需 | 说明                                          |
-| ------ | ------ | ---- | --------------------------------------------- |
-| `url`  | string | ✓    | 蓝奏云分享链接                                |
-| `pwd`  | string | ✗    | 分享密码（如果链接有密码）                    |
-| `type` | string | ✗    | 响应类型：`json` 或 `redirect`，默认为 `json` |
+| 参数   | 类型   | 必需 | 说明                                                         |
+| ------ | ------ | ---- | ------------------------------------------------------------ |
+| `url`  | string | ✓    | 蓝奏云分享链接（不带协议也可以）                             |
+| `pwd`  | string | ✗    | 分享密码（如果链接有密码）                                   |
+| `type` | string | ✗    | 响应类型：`json`（默认）、`down` 或 `redirect`（后两者 302） |
 
 **示例请求：**
 
 ```bash
 # 获取文件信息（JSON 格式）
-curl "http://localhost:1103/lanzou/?url=https://lanzou.com/xxx"
+curl "http://localhost:1103/lanzou/?url=https://www.lanzoux.com/xxx"
 
 # 带密码的请求
-curl "http://localhost:1103/lanzou/?url=https://lanzou.com/xxx&pwd=1234"
+curl "http://localhost:1103/lanzou/?url=https://www.lanzoux.com/xxx&pwd=1234"
 
 # 重定向到下载链接
-curl "http://localhost:1103/lanzou/?url=https://lanzou.com/xxx&type=redirect"
+curl "http://localhost:1103/lanzou/?url=https://www.lanzoux.com/xxx&type=down"
+
+# 健康检查
+curl "http://localhost:1103/health"
 ```
 
 **响应示例：**
@@ -80,50 +94,77 @@ curl "http://localhost:1103/lanzou/?url=https://lanzou.com/xxx&type=redirect"
 ```json
 {
   "code": 0,
-  "message": "success",
+  "msg": "解析成功",
   "data": {
-    "filename": "example.zip",
-    "filesize": "1.2MB",
-    "downloads": 100,
-    "redirect": "https://..."
+    "name": "example.zip",
+    "filesize": "1.2 MB",
+    "downUrl": "https://..."
   }
 }
 ```
 
+`type=down` 或 `type=redirect` 时响应为 `302`，`Location` 为最终下载地址。
+
 **错误响应：**
+
+业务失败仍返回 HTTP `200`，通过 `code` 表达语义：
 
 ```json
 {
   "code": 1,
-  "message": "error message"
+  "msg": "解析失败"
+}
+```
+
+触发 IP 限流时返回 HTTP `429`：
+
+```json
+{
+  "code": 429,
+  "msg": "请求过于频繁，请稍后再试"
 }
 ```
 
 ## ⚙️ 配置说明
 
-默认配置位于 [config/config.ts](config/config.ts)：
+配置位于 [src/config/config.ts](src/config/config.ts)：
 
-- **PORT**：服务监听端口（默认：1103）
+- **PORT**：服务监听端口，可用同名环境变量覆盖（默认：1103）
 - **rateLimit**：速率限制配置
-  - `windowMs`：时间窗口（15分钟）
-  - `max`：时间窗口内最大请求数（300）
+  - `windowMs`：时间窗口（15 分钟）
+  - `limit`：时间窗口内最大请求数（300）
+  - 客户端 IP 从 TCP 连接地址获取（不信任转发头，防止伪造绕过限流）
+
+解析蓝奏云时的内部限速（不在配置项中）：所有上游请求共用 15 次/10 秒、最小间隔 600ms 的滑动窗口；命中上游 409/429 时域名冷却 60 秒并切换其它镜像域名，临时错误自动指数退避重试。
 
 ## 📁 项目结构
 
 ```
-├── app.ts                              # 主应用文件
-├── config/
-│   └── config.ts                      # 配置文件
-├── routes/
-│   └── lanzou.ts                      # 蓝奏云 API 路由
-├── utils/
-│   ├── types.ts                       # 类型定义
-│   ├── lanzou/
-│   │   ├── anti_acw_sc__v2.ts        # 反爬虫处理
-│   │   ├── lanzouHttpClient.ts       # HTTP 客户端
-│   │   └── lanzouParser.ts           # URL 解析器
-│   └── reply/
-│       └── reply.ts                  # 响应格式化
+├── src/
+│   ├── app.ts                              # 主应用文件（日志、CORS、限流、健康检查、优雅退出）
+│   ├── config/
+│   │   └── config.ts                       # 配置
+│   ├── routes/
+│   │   └── lanzou.ts                       # 蓝奏云 API 路由（缓存 + 并发合并）
+│   └── utils/
+│       ├── types.ts                        # 类型定义
+│       ├── cache.ts                        # 有容量上限的 TTL 缓存
+│       ├── clientIp.ts                     # 客户端 IP 提取
+│       ├── error.ts                        # 异常信息提取
+│       ├── redactUrl.ts                    # 日志 URL 脱敏
+│       ├── lanzou/
+│       │   ├── antiAcwScV2.ts              # acw_sc__v2 反爬虫处理
+│       │   ├── cookieJar.ts                # 按域名隔离的 Cookie 合并
+│       │   ├── delay.ts                    # sleep
+│       │   ├── hostState.ts                # 镜像域名优先/冷却状态
+│       │   ├── lanzouHttpClient.ts         # HTTP 客户端、重定向跟随、直链解析
+│       │   ├── lanzouParser.ts             # 分享页解析
+│       │   ├── rateLimiter.ts              # 上游请求滑动窗口限速
+│       │   ├── retry.ts                    # 临时错误/限流重试
+│       │   └── shareUrl.ts                 # 分享链接校验与域名重挂
+│       └── reply/
+│           └── reply.ts                    # 响应格式化
+├── test/                                   # node:test + tsx 单元测试
 ├── package.json
 ├── tsconfig.json
 └── README.md
@@ -134,7 +175,7 @@ curl "http://localhost:1103/lanzou/?url=https://lanzou.com/xxx&type=redirect"
 - **框架**：Hono
 - **语言**：TypeScript
 - **HTTP 客户端**：Axios
-- **日志**：Morgan
+- **日志**：dayjs + 控制台输出
 - **跨域**：CORS
 - **速率限制**：hono-rate-limiter
 - **HTML 解析**：cheerio
@@ -142,11 +183,14 @@ curl "http://localhost:1103/lanzou/?url=https://lanzou.com/xxx&type=redirect"
 
 ## 📝 脚本命令
 
-| 命令         | 说明                            |
-| ------------ | ------------------------------- |
-| `pnpm dev`   | 使用 tsx 开发模式运行           |
-| `pnpm build` | 将 TypeScript 编译为 JavaScript |
-| `pnpm start` | 编译并运行生产版本              |
+| 命令            | 说明                                      |
+| --------------- | ----------------------------------------- |
+| `pnpm dev`      | 使用 tsx 开发模式运行                     |
+| `pnpm build`    | 将 TypeScript 编译为 JavaScript           |
+| `pnpm start`    | 编译并运行生产版本                        |
+| `pnpm test`     | 使用 node:test 运行单元测试               |
+| `pnpm lint`     | 使用 oxlint 检查代码                      |
+| `pnpm format`   | 使用 Prettier 格式化 `src/` 与 `test/`    |
 
 ## ⚠️ 注意事项
 

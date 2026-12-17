@@ -1,32 +1,59 @@
+import { TtlCache } from '../utils/cache.js';
+import { getErrorMessage } from '../utils/error.js';
 import { parseLanzouUrl } from '../utils/lanzou/lanzouParser.js';
 import { reply } from '../utils/reply/reply.js';
-import type { Context } from 'hono';
+import type { ParseResult } from '../utils/types.js';
 import { Hono } from 'hono';
 
 const router = new Hono();
 
-router.get('/', async (c: Context) => {
+const parseCache = new TtlCache<ParseResult>(10 * 60 * 1000, 500);
+const inflight = new Map<string, Promise<ParseResult>>();
+
+function generateCacheKey(
+  url: string,
+  pwd: string | undefined,
+  type: string,
+): string {
+  return `${url}:${pwd || 'no-pwd'}:${type}`;
+}
+
+router.get('/', async (c) => {
+  const url = c.req.query('url');
+
+  if (!url) {
+    return c.json(reply(1, '缺少url参数'));
+  }
+
+  const pwd = c.req.query('pwd');
+  const type = c.req.query('type') || 'json';
+  const cacheKey = generateCacheKey(url, pwd, type);
+
   try {
-    const url = c.req.query('url') as string;
-    if (!url) {
-      return c.json(reply(1, '缺少url参数'));
+    let data = parseCache.get(cacheKey);
+
+    if (!data) {
+      let pending = inflight.get(cacheKey);
+
+      if (!pending) {
+        pending = parseLanzouUrl({ url, pwd, type }).finally(() => {
+          inflight.delete(cacheKey);
+        });
+        inflight.set(cacheKey, pending);
+      }
+
+      data = await pending;
+
+      if (data.code === 0) parseCache.set(cacheKey, data);
     }
-    const pwd = c.req.query('pwd') as string | undefined;
-    const type = (c.req.query('type') as string) || 'json';
 
-    const data = await parseLanzouUrl({
-      url,
-      pwd,
-      type,
-    });
-
-    if (data.code === 0 && data.data && 'redirect' in data.data) {
+    if (data.code === 0 && 'redirect' in data.data && data.data.redirect) {
       return c.redirect(data.data.redirect);
     }
+
     return c.json(data);
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : String(error);
-    return c.json(reply(1, '获取信息失败', message));
+  } catch (error) {
+    return c.json(reply(1, '获取信息失败', getErrorMessage(error)));
   }
 });
 
